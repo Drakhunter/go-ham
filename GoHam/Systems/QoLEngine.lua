@@ -45,6 +45,7 @@ end
 
 local function OnLootReady(_, rawAutoLoot)
     if not (ns.GetSetting and ns.GetSetting("fasterAutoLoot")) then return end
+    if ns.Suite and ns.Suite:IsFeatureOwnedByOther("loot.fasterAutoLoot", "GoHam") then return end
     if not IsAutoLootActive(rawAutoLoot) then return end
 
     local now = ns.Clock()
@@ -78,6 +79,8 @@ end
 
 local function OnQuestDetail()
     if not (ns.GetSetting and ns.GetSetting("autoAcceptQuests")) then return end
+    if ns.Suite and ns.Suite:IsFeatureOwnedByOther("quest.autoAutomation", "GoHam") then return end
+    if ns.Integrations and ns.Integrations.IsZygorHandlingQuest and ns.Integrations:IsZygorHandlingQuest("accept") then return end
     if SafeIsShiftDown() then return end
 
     if type(QuestGetAutoAccept) == "function" then
@@ -93,12 +96,19 @@ local function OnQuestDetail()
     end
 
     if type(AcceptQuest) == "function" then
+        if not ns.GetSetting or ns.GetSetting("preserveChronicleLore") ~= false then
+            if ns.Suite then
+                ns.Suite:Emit("BEFORE_AUTO_QUEST_DETAIL")
+            end
+        end
         pcall(AcceptQuest)
     end
 end
 
 local function OnQuestProgress()
     if not (ns.GetSetting and ns.GetSetting("autoTurnInQuests")) then return end
+    if ns.Suite and ns.Suite:IsFeatureOwnedByOther("quest.autoAutomation", "GoHam") then return end
+    if ns.Integrations and ns.Integrations.IsZygorHandlingQuest and ns.Integrations:IsZygorHandlingQuest("turnin") then return end
     if SafeIsShiftDown() then return end
 
     if type(IsQuestCompletable) == "function" and type(CompleteQuest) == "function" then
@@ -111,12 +121,19 @@ end
 
 local function OnQuestComplete()
     if not (ns.GetSetting and ns.GetSetting("autoTurnInQuests")) then return end
+    if ns.Suite and ns.Suite:IsFeatureOwnedByOther("quest.autoAutomation", "GoHam") then return end
+    if ns.Integrations and ns.Integrations.IsZygorHandlingQuest and ns.Integrations:IsZygorHandlingQuest("turnin") then return end
     if SafeIsShiftDown() then return end
 
     if type(GetNumQuestChoices) ~= "function" or type(GetQuestReward) ~= "function" then return end
     local ok, numChoices = pcall(GetNumQuestChoices)
     numChoices = (ok and ns.PlainNumber(numChoices)) or 0
     if numChoices <= 1 then
+        if not ns.GetSetting or ns.GetSetting("preserveChronicleLore") ~= false then
+            if ns.Suite then
+                ns.Suite:Emit("BEFORE_AUTO_QUEST_COMPLETE")
+            end
+        end
         pcall(GetQuestReward, 1)
     end
 end
@@ -137,6 +154,11 @@ end
 
 local function OnGossipShow()
     if not (ns.GetSetting and ns.GetSetting("autoSkipSingleGossip")) then return end
+    if ns.Suite and ns.Suite:IsFeatureOwnedByOther("gossip.autoSkip", "GoHam") then return end
+    if (not ns.GetSetting or ns.GetSetting("preserveChronicleLore") ~= false)
+        and ns.Suite and ns.Suite:Query("ChronicleWeaver", "IsCurrentGossipLorePlaque", true) == true then
+        return
+    end
     if SafeIsShiftDown() then return end
 
     local npcKey = GetNpcThrottleKey()

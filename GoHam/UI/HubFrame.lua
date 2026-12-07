@@ -16,6 +16,16 @@ local activeTab = "SESSION"
 local readinessPill, readinessText
 local profitPill, profitText
 
+local suiteBar, suiteLbl, suiteEmptyText
+local suiteButtons = {}
+local suiteStatusPill, suiteStatusText
+
+local SIBLING_LABELS = {
+    ForeverFriends  = "Squad",
+    ChronicleWeaver = "Codex",
+    RlyehUI         = "RlyehUI",
+}
+
 local TABS = {
     { key = "SESSION", label = "SESSION" },
     { key = "PREP",    label = "PREP" },
@@ -99,6 +109,136 @@ local function RefreshHeaderPills()
         profitPill:SetBackdropBorderColor(1.00, 0.74, 0.22, 0.95)
     end
     profitText:SetText("Session Profit: " .. ns.FormatMoneyShort(profit))
+end
+
+local function EnsureSuiteButton(idx)
+    if suiteButtons[idx] then return suiteButtons[idx] end
+    local btn = ns.UI.CreateButton(suiteBar, 72, 18, "", "SECONDARY", function(self)
+        local rec = self._addonRec
+        if not rec or not ns.Suite then return end
+        if type(rec.isShown) == "function" then
+            local ok, shown = pcall(rec.isShown)
+            if ok and shown == true and type(ns.Suite.ToggleAddon) == "function" then
+                ns.Suite:ToggleAddon(rec.id)
+                return
+            end
+        end
+        if type(ns.Suite.OpenAddon) == "function" then
+            ns.Suite:OpenAddon(rec.id)
+        elseif type(ns.Suite.ToggleAddon) == "function" then
+            ns.Suite:ToggleAddon(rec.id)
+        end
+    end)
+    ns.UI.SetFontSize(btn.label, 10)
+    btn:SetScript("OnEnter", function(self)
+        if not self:IsEnabled() or self._active then return end
+        self:SetBackdropColor(unpack(self._style.bgHover))
+        self:SetBackdropBorderColor(1.00, 0.78, 0.28, 1.0)
+        local rec = self._addonRec
+        if GameTooltip and rec then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:ClearLines()
+            local hex = rec.colorHex or "ffd140"
+            local ver = (rec.version and rec.version ~= "") and (" v" .. tostring(rec.version)) or ""
+            GameTooltip:AddLine("|cff" .. hex .. tostring(rec.name or rec.id) .. "|r" .. ver, 1, 1, 1)
+            if rec.slash and rec.slash ~= "" then
+                GameTooltip:AddDoubleLine("Command:", rec.slash, 0.72, 0.68, 0.62, 1, 0.82, 0.25)
+            end
+            if type(rec.getSummary) == "function" then
+                local ok, s = pcall(rec.getSummary)
+                if ok and type(s) == "string" and s ~= "" then
+                    GameTooltip:AddLine(s, 0.85, 0.85, 0.85, true)
+                elseif ok and type(s) == "table" and type(s.text) == "string" and s.text ~= "" then
+                    GameTooltip:AddLine(s.text, 0.85, 0.85, 0.85, true)
+                end
+            end
+            GameTooltip:AddLine("Click to open / toggle", 0.40, 0.90, 0.50)
+            GameTooltip:Show()
+        end
+    end)
+    btn:SetScript("OnLeave", function(self)
+        self:SetActiveStyle(self._active)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    suiteButtons[idx] = btn
+    return btn
+end
+
+local function RefreshSuiteBar()
+    if not suiteBar then return end
+    for i = 1, #suiteButtons do
+        suiteButtons[i]:Hide()
+    end
+
+    if not ns.Suite then
+        if suiteEmptyText then suiteEmptyText:Show() end
+        if suiteStatusText then suiteStatusText:SetText("|cff9e968cSuite: Standalone|r") end
+        if suiteStatusPill then suiteStatusPill:SetWidth(140) end
+        return
+    end
+
+    local siblings = (type(ns.Suite.GetAddons) == "function") and ns.Suite:GetAddons("GoHam") or {}
+    local anchor = suiteLbl
+    for i = 1, #siblings do
+        local rec = siblings[i]
+        local btn = EnsureSuiteButton(i)
+        local lbl = SIBLING_LABELS[rec.id] or rec.shortLabel or rec.name or rec.id
+        local hex = rec.colorHex or "ffd140"
+        btn._addonRec = rec
+        btn:SetLabel("|cff" .. hex .. tostring(lbl) .. "|r")
+        local w = math.max(62, math.min(118, math.floor((btn.label:GetStringWidth() or 40) + 18)))
+        btn:SetWidth(w)
+        btn:ClearAllPoints()
+        btn:SetPoint("LEFT", anchor, "RIGHT", (i == 1) and 8 or 6, 0)
+        btn:Show()
+        anchor = btn
+    end
+
+    if suiteEmptyText then
+        if #siblings == 0 then
+            suiteEmptyText:Show()
+        else
+            suiteEmptyText:Hide()
+        end
+    end
+
+    local allClaims = (type(ns.Suite.GetAllClaims) == "function") and ns.Suite:GetAllClaims() or {}
+    local totalClaims = #allClaims
+    local yielded = 0
+    for i = 1, totalClaims do
+        if allClaims[i].owner and allClaims[i].owner ~= "GoHam" then
+            yielded = yielded + 1
+        end
+    end
+    local uiHost = (type(ns.Suite.GetUIHost) == "function") and ns.Suite:GetUIHost() or nil
+    local thirdParty = (type(ns.Suite.GetDetectedThirdPartyList) == "function") and ns.Suite:GetDetectedThirdPartyList() or {}
+
+    local statusStr
+    if uiHost then
+        local hName = ns.PlainString(uiHost.name) or "RlyehUI"
+        if yielded > 0 then
+            statusStr = string.format("|cff66ccff%s|r | |cff44ee66Dedup: %d|r", hName, yielded)
+        else
+            statusStr = string.format("|cff66ccff%s|r | |cffffd140%d claims|r", hName, totalClaims)
+        end
+        suiteStatusPill:SetBackdropBorderColor(0.28, 0.66, 0.98, 0.90)
+    elseif yielded > 0 then
+        statusStr = string.format("|cff44ee66Dedup Active (%d yielded)|r", yielded)
+        suiteStatusPill:SetBackdropBorderColor(0.26, 0.88, 0.42, 0.90)
+    elseif #siblings > 0 then
+        statusStr = string.format("|cffffd140Suite Linked (%d addons)|r", #siblings + 1)
+        suiteStatusPill:SetBackdropBorderColor(0.85, 0.62, 0.20, 0.90)
+    elseif #thirdParty > 0 then
+        statusStr = string.format("|cff9e968cStandalone (%d 3rd-party)|r", #thirdParty)
+        suiteStatusPill:SetBackdropBorderColor(0.44, 0.32, 0.18, 0.85)
+    else
+        statusStr = "|cff9e968cSuite: Standalone|r"
+        suiteStatusPill:SetBackdropBorderColor(0.44, 0.32, 0.18, 0.85)
+    end
+
+    suiteStatusText:SetText(statusStr)
+    local pw = math.max(136, math.min(270, math.floor((suiteStatusText:GetStringWidth() or 120) + 18)))
+    suiteStatusPill:SetWidth(pw)
 end
 
 local function CreateHubFrame()
@@ -207,7 +347,68 @@ local function CreateHubFrame()
     -- Content Host
     contentHost = CreateFrame("Frame", nil, hubFrame)
     contentHost:SetPoint("TOPLEFT", hubFrame, "TOPLEFT", 16, -120)
-    contentHost:SetPoint("BOTTOMRIGHT", hubFrame, "BOTTOMRIGHT", -16, 16)
+    contentHost:SetPoint("BOTTOMRIGHT", hubFrame, "BOTTOMRIGHT", -16, 40)
+
+    -- Bottom 24px Suite Switcher Bar
+    suiteBar = CreateFrame("Frame", nil, hubFrame, "BackdropTemplate")
+    suiteBar:SetPoint("BOTTOMLEFT", hubFrame, "BOTTOMLEFT", 16, 10)
+    suiteBar:SetPoint("BOTTOMRIGHT", hubFrame, "BOTTOMRIGHT", -16, 10)
+    suiteBar:SetHeight(24)
+    ns.UI.ApplyBackdrop(suiteBar, "PILL", { 0.08, 0.06, 0.06, 0.96 }, { 0.44, 0.32, 0.18, 0.85 })
+
+    suiteLbl = suiteBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    suiteLbl:SetPoint("LEFT", suiteBar, "LEFT", 10, 0)
+    suiteLbl:SetText("|cffffd140Suite:|r")
+    ns.UI.SetFontSize(suiteLbl, 10)
+
+    suiteEmptyText = suiteBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    suiteEmptyText:SetPoint("LEFT", suiteLbl, "RIGHT", 8, 0)
+    suiteEmptyText:SetText("|cff888078Standalone Mode (no sibling Suite addons)|r")
+    ns.UI.SetFontSize(suiteEmptyText, 10)
+
+    suiteStatusPill = CreateFrame("Button", nil, suiteBar, "BackdropTemplate")
+    suiteStatusPill:SetSize(160, 18)
+    suiteStatusPill:SetPoint("RIGHT", suiteBar, "RIGHT", -6, 0)
+    ns.UI.ApplyBackdrop(suiteStatusPill, "PILL", { 0.11, 0.08, 0.07, 0.96 }, { 0.44, 0.32, 0.18, 0.85 })
+    suiteStatusPill:SetScript("OnClick", function()
+        Hub:ShowTab("FORGE")
+    end)
+    suiteStatusPill:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:ClearLines()
+        GameTooltip:AddLine("|cffff8811ForeverSuite|r Status & Dedup", 1, 0.82, 0.25)
+        if ns.Suite then
+            local claims = type(ns.Suite.GetAllClaims) == "function" and ns.Suite:GetAllClaims() or {}
+            if #claims > 0 then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Feature Ownership:", 0.92, 0.86, 0.76)
+                for i = 1, #claims do
+                    local c = claims[i]
+                    local ownerTag = (c.owner == "GoHam") and "|cffff8811GoHam!|r" or ("|cff44ee66" .. tostring(c.owner) .. "|r")
+                    GameTooltip:AddDoubleLine("  " .. tostring(c.key), ownerTag .. " (p" .. tostring(c.priority) .. ")", 0.75, 0.70, 0.65, 1, 1, 1)
+                end
+            end
+            local tp = type(ns.Suite.GetDetectedThirdPartyList) == "function" and ns.Suite:GetDetectedThirdPartyList() or {}
+            if #tp > 0 then
+                local names = {}
+                for i = 1, #tp do names[#names + 1] = tp[i].label end
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddDoubleLine("3rd-Party Detected:", table.concat(names, ", "), 0.72, 0.88, 1.0, 0.85, 0.85, 0.85)
+            end
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click to open FORGE settings", 0.72, 0.72, 0.72)
+        GameTooltip:Show()
+    end)
+    suiteStatusPill:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+
+    suiteStatusText = suiteStatusPill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    suiteStatusText:SetPoint("CENTER", suiteStatusPill, "CENTER", 0, 0)
+    ns.UI.SetFontSize(suiteStatusText, 10)
+    suiteStatusText:SetText("|cff9e968cSuite: Standalone|r")
 
     -- Dragging
     hubFrame:SetScript("OnDragStart", function(self)
@@ -229,6 +430,10 @@ local function CreateHubFrame()
     hubFrame:SetScript("OnShow", function()
         Hub:Refresh()
     end)
+
+    if ns.Suite and type(ns.Suite.RegisterFrame) == "function" then
+        ns.Suite:RegisterFrame("GoHam", "HubFrame", hubFrame, "WINDOW")
+    end
 end
 
 function Hub:Init()
@@ -259,6 +464,19 @@ function Hub:Init()
             btn:SetActiveStyle(spec.key == activeTab)
         end
     end
+
+    if ns.Suite and type(ns.Suite.On) == "function" then
+        local function OnSuiteUpdated()
+            if hubFrame and hubFrame:IsShown() then
+                RefreshSuiteBar()
+            end
+        end
+        ns.Suite:On("ADDON_REGISTERED", OnSuiteUpdated)
+        ns.Suite:On("CLAIM_CHANGED", OnSuiteUpdated)
+        ns.Suite:On("UI_HOST_REGISTERED", OnSuiteUpdated)
+    end
+
+    RefreshSuiteBar()
 end
 
 function Hub:ShowTab(key)
@@ -316,6 +534,7 @@ end
 function Hub:Refresh()
     if not hubFrame then return end
     RefreshHeaderPills()
+    RefreshSuiteBar()
     EnsureTabPage(activeTab):Show()
     RefreshActiveTab()
 end

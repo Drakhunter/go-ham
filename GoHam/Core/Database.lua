@@ -40,6 +40,8 @@ local DB_DEFAULTS = {
         summonersUnionAlerts = true,
         showWhisperBadge = true,
         zygorQuestProtect = true,
+        respectExternalAutomation = true,
+        preserveChronicleLore = true,
 
         cityPrepReminder = true,
         prepMinDurability = 60,

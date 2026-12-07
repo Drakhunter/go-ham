@@ -586,7 +586,10 @@ local function AppendTooltipInfo(tooltip, data)
 
     if showQuest and ns.QuestAudit and type(ns.QuestAudit.GetItemStatus) == "function" then
         local qInfo = ns.QuestAudit:GetItemStatus(itemID)
-        if qInfo then
+        local suppressLore = qInfo and qInfo.isLibraryBook
+            and ns.Suite and type(ns.Suite.IsFeatureOwnedByOther) == "function"
+            and ns.Suite:IsFeatureOwnedByOther("tooltip.loreHints", "GoHam")
+        if qInfo and not suppressLore then
             tooltip:AddLine(string_format("|cffff8811GoHam! Quest:|r |cff%s[%s]|r %s",
                 qInfo.colorHex or "ffd140", qInfo.tag or "QUEST", qInfo.detail or ""), 1, 1, 1, true)
             added = true
@@ -611,7 +614,9 @@ local function AppendTooltipInfo(tooltip, data)
         end
     end
 
-    if showVendor then
+    local suppressVendor = ns.Suite and type(ns.Suite.IsFeatureOwnedByOther) == "function"
+        and ns.Suite:IsFeatureOwnedByOther("tooltip.vendorPrice", "GoHam")
+    if showVendor and not suppressVendor then
         local _, _, _, _, _, _, _, maxStack, _, _, sellPrice = ns.GetItemInfoSafe(itemID)
         if sellPrice and sellPrice > 0 then
             local line = "|cffffd140Vendor:|r " .. ns.FormatMoneyShort(sellPrice)

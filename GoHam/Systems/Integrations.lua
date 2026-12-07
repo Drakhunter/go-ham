@@ -193,35 +193,81 @@ function Integrations:ShouldSuppressAltTooltip()
     if ns.GetSetting and ns.GetSetting("dedupForeverFriendsTooltip") == false then
         return false
     end
+    if ns.Suite and type(ns.Suite.IsFeatureOwnedByOther) == "function"
+        and ns.Suite:IsFeatureOwnedByOther("tooltip.altInventory", "GoHam") then
+        return true
+    end
     local ffdb = _G.ForeverFriendsDB
     if type(ffdb) ~= "table" or type(ffdb.inventory) ~= "table" then
         return false
     end
-    return (ffdb.inventory.enabled ~= false) and (ffdb.inventory.showTooltip ~= false)
+    return (ffdb.inventory.enabled ~= false)
+        and (ffdb.inventory.showTooltip ~= false)
+        and (ffdb.inventory.tooltipShowOwnChars ~= false)
+end
+
+local function ReadSquadItemCount(tbl, itemID, strID)
+    if type(tbl) ~= "table" then return 0 end
+    local v = tbl[itemID]
+    if v == nil then v = tbl[strID] end
+    if type(v) == "table" then
+        v = v.count or v.total or v.qty
+    end
+    return tonumber(v) or 0
 end
 
 function Integrations:GetSquadItemCount(itemID)
     itemID = ns.PlainNumber(itemID)
     if not itemID or itemID <= 0 then return 0, 0 end
 
+    if ns.Suite and type(ns.Suite.Query) == "function" then
+        local qTotal, qOwners = ns.Suite:Query("ForeverFriends", "GetSquadItemCount", itemID)
+        local nTotal = ns.PlainNumber(qTotal)
+        if nTotal ~= nil then
+            return nTotal, ns.PlainNumber(qOwners) or 0
+        end
+        qTotal = ns.Plain(qTotal)
+        if type(qTotal) == "table" then
+            return ns.PlainNumber(qTotal.total or qTotal.count) or 0, ns.PlainNumber(qTotal.owners) or 0
+        end
+    end
+
     local ffdb = _G.ForeverFriendsDB
-    if type(ffdb) ~= "table" or type(ffdb.characters) ~= "table" then
+    local squadChars = type(ffdb) == "table" and ffdb.squadCharacters
+    if type(squadChars) ~= "table" then
         return 0, 0
     end
 
     local _, curName = ns.GetPlayerRealmChar()
     local lowCur = string_lower(curName or "")
+    local lowFullSelf = lowCur
+    if type(UnitName) == "function" then
+        local okP, pFirst, pSecond = pcall(UnitName, "player")
+        if okP then
+            local f = ns.PlainString(pFirst)
+            local s = ns.PlainString(pSecond)
+            if f and f ~= "" and s and s ~= "" then
+                lowFullSelf = string_lower(f .. " " .. s)
+            end
+        end
+    end
+
     local total = 0
     local owners = 0
+    local strID = tostring(itemID)
 
-    for charKey, rec in pairs(ffdb.characters) do
-        if type(rec) == "table" then
+    for charKey, rec in pairs(squadChars) do
+        if type(rec) == "table" and not rec.isSelf then
             local recName = ns.PlainString(rec.name) or tostring(charKey)
             local short = string.match(recName, "^([^%-]+)") or recName
-            if string_lower(short) ~= lowCur then
-                local b1 = (type(rec.bags) == "table" and tonumber(rec.bags[itemID])) or 0
-                local b2 = (type(rec.bank) == "table" and tonumber(rec.bank[itemID])) or 0
+            local lowShort = string_lower(short)
+            if lowShort ~= lowCur and lowShort ~= lowFullSelf then
+                local b1 = ReadSquadItemCount(rec.bags, itemID, strID)
+                local b2 = ReadSquadItemCount(rec.bank, itemID, strID)
                 local sub = b1 + b2
+                if sub == 0 and type(rec.items) == "table" then
+                    sub = ReadSquadItemCount(rec.items, itemID, strID)
+                end
                 if sub > 0 then
                     total = total + sub
                     owners = owners + 1
@@ -233,6 +279,46 @@ function Integrations:GetSquadItemCount(itemID)
     return total, owners
 end
 
+function Integrations:IsOnSquadWishlist(itemID)
+    itemID = ns.PlainNumber(tonumber(itemID))
+    if not itemID or itemID <= 0 then return false end
+
+    if ns.Suite and type(ns.Suite.Query) == "function" then
+        local res = ns.Suite:Query("ForeverFriends", "IsWishlistItem", itemID)
+        if res ~= nil then
+            res = ns.Plain(res)
+            if type(res) == "table" then
+                return (res.onWishlist == true) or (res.isWishlist == true) or (res.needed == true) or (res.itemID ~= nil)
+            end
+            return res == true
+        end
+    end
+
+    local ffdb = _G.ForeverFriendsDB
+    if type(ffdb) == "table" and type(ffdb.wishlist) == "table" then
+        if ffdb.wishlist[itemID] or ffdb.wishlist[tostring(itemID)] then
+            return true
+        end
+    end
+    return false
+end
+
+function Integrations:GetSquadLockoutSummary()
+    if not (ns.Suite and type(ns.Suite.Query) == "function") then
+        return nil
+    end
+    local res = ns.Suite:Query("ForeverFriends", "GetSummary")
+    res = ns.Plain(res)
+    if type(res) ~= "table" then
+        return nil
+    end
+    return {
+        onlineCount = ns.PlainNumber(res.onlineCount or res.online) or 0,
+        lockoutCount = ns.PlainNumber(res.lockoutCount or res.lockouts) or 0,
+        wishlistCount = ns.PlainNumber(res.wishlistCount or res.wishlist) or 0,
+    }
+end
+
 -- =========================================================================
 -- 3. ChronicleWeaver Bridge (Library Books & Lore Item Protection)
 -- =========================================================================
@@ -242,20 +328,40 @@ end
 
 function Integrations:CheckLibraryBook(itemID, tooltipLines)
     itemID = ns.PlainNumber(itemID)
-    local cwdb = _G.ChronicleWeaverDB
 
     local isCompleted = false
     local isLibraryBook = false
+    local deliveryText = nil
 
+    if itemID and ns.Suite and type(ns.Suite.Query) == "function" then
+        local info = ns.Suite:Query("ChronicleWeaver", "GetLibraryBookInfo", itemID)
+        info = ns.Plain(info)
+        if type(info) == "table" and info.isLibraryBook ~= nil then
+            if info.isLibraryBook == true then
+                return true, (info.isCompleted == true), ns.PlainString(info.deliveryText)
+            elseif type(tooltipLines) ~= "table" or #tooltipLines == 0 then
+                return false, (info.isCompleted == true), ns.PlainString(info.deliveryText)
+            end
+            deliveryText = ns.PlainString(info.deliveryText)
+        end
+    end
+
+    local cwdb = _G.ChronicleWeaverDB
     if type(cwdb) == "table" then
         if itemID and type(cwdb.completedLibraryBooks) == "table" and cwdb.completedLibraryBooks[itemID] then
             isLibraryBook = true
             isCompleted = true
         end
-        if not isLibraryBook and itemID and type(cwdb.items) == "table" and cwdb.items[itemID] then
-            local rec = cwdb.items[itemID]
+        if itemID and type(cwdb.items) == "table" then
+            local rec = cwdb.items["item:" .. tostring(itemID)] or cwdb.items[itemID]
             if type(rec) == "table" and rec.isLibraryBook then
                 isLibraryBook = true
+                if rec.isCompleted == true then
+                    isCompleted = true
+                end
+                if not deliveryText then
+                    deliveryText = ns.PlainString(rec.deliveryText)
+                end
             end
         end
     end
@@ -275,7 +381,7 @@ function Integrations:CheckLibraryBook(itemID, tooltipLines)
         end
     end
 
-    return isLibraryBook, isCompleted
+    return isLibraryBook, isCompleted, deliveryText
 end
 
 -- =========================================================================
@@ -593,6 +699,32 @@ function Integrations:IsNeededByZygor(itemID, itemName)
     return false, nil
 end
 
+function Integrations:IsZygorHandlingQuest(mode)
+    if ns.GetSetting and ns.GetSetting("respectExternalAutomation") == false then
+        return false
+    end
+    local zgv = _G.ZGV
+    if type(zgv) ~= "table" then
+        return false
+    end
+    local ok, rawVal = pcall(function()
+        local db = zgv.db
+        if type(db) ~= "table" then return nil end
+        local prof = db.profile
+        if type(prof) ~= "table" then return nil end
+        if mode == "accept" then
+            return prof.autoaccept
+        elseif mode == "turnin" then
+            return prof.autoturnin
+        end
+        return nil
+    end)
+    if not ok then
+        return false
+    end
+    return ns.PlainBool(rawVal) == true
+end
+
 -- =========================================================================
 -- 7. WhisperMessenger & Sparkles_Forever Bridge
 -- =========================================================================
@@ -662,9 +794,119 @@ local function AlertSummonersFlag(hit, sourceTag)
     })
 end
 
+local function SetSuiteClaim(featureKey, enabled, priority, label)
+    if not ns.Suite then return end
+    if enabled then
+        local group = type(ns.Suite.claims) == "table" and ns.Suite.claims[featureKey]
+        local existing = type(group) == "table" and group["GoHam"]
+        if not existing or existing.priority ~= priority or existing.label ~= label then
+            if type(ns.Suite.ClaimFeature) == "function" then
+                ns.Suite:ClaimFeature(featureKey, "GoHam", priority, label)
+            end
+        end
+    else
+        if type(ns.Suite.ReleaseFeature) == "function" then
+            ns.Suite:ReleaseFeature(featureKey, "GoHam")
+        end
+    end
+end
+
+function Integrations:SyncSuiteClaims()
+    if not ns.Suite then return end
+    local function IsOn(key)
+        return (ns.GetSetting and ns.GetSetting(key) == true) or false
+    end
+
+    SetSuiteClaim("tooltip.altInventory", IsOn("tooltipAltCounts"), 10, "GoHam!")
+    SetSuiteClaim("tooltip.vendorPrice", IsOn("tooltipVendorPrice"), 20, "GoHam!")
+    SetSuiteClaim("tooltip.loreHints", IsOn("tooltipQuestStatus"), 10, "GoHam!")
+    SetSuiteClaim("merchant.autoRepair", IsOn("autoRepair"), 20, "GoHam!")
+    SetSuiteClaim("merchant.autoSellGreys", IsOn("autoSellGreys"), 20, "GoHam!")
+    SetSuiteClaim("loot.fasterAutoLoot", IsOn("fasterAutoLoot"), 20, "GoHam!")
+    SetSuiteClaim("quest.autoAutomation", IsOn("autoAcceptQuests") or IsOn("autoTurnInQuests"), 10, "GoHam!")
+    SetSuiteClaim("gossip.autoSkip", IsOn("autoSkipSingleGossip"), 10, "GoHam!")
+end
+
 function Integrations:Init()
     if initialized then return end
     initialized = true
+
+    if ns.Suite then
+        self:SyncSuiteClaims()
+        ns.On("SETTINGS_CHANGED", function()
+            Integrations:SyncSuiteClaims()
+        end)
+
+        if type(ns.Suite.RegisterAddon) == "function" then
+            ns.Suite:RegisterAddon("GoHam", {
+                id = "GoHam",
+                name = "GoHam! Cockpit",
+                shortLabel = "GoHam!",
+                colorHex = "ff8811",
+                icon = ns.MEDIA.ICON,
+                version = (ns.GetAddonVersion and ns.GetAddonVersion()) or "2.0.0",
+                order = 10,
+                slash = "/goham",
+                toggle = function()
+                    if ns.Hub and ns.Hub.Toggle then
+                        ns.Hub:Toggle()
+                    end
+                end,
+                open = function(tab)
+                    if ns.Hub and ns.Hub.ShowTab then
+                        ns.Hub:ShowTab(type(tab) == "string" and tab or "SESSION")
+                    end
+                end,
+                isShown = function()
+                    return ns.Hub and ns.Hub.IsShown and ns.Hub:IsShown() or false
+                end,
+                getSummary = function()
+                    local m = (ns.Session and type(ns.Session.GetMetrics) == "function") and ns.Session:GetMetrics() or {}
+                    local p = (ns.Prep and type(ns.Prep.GetReport) == "function") and ns.Prep:GetReport() or {}
+                    local gphText = (ns.FormatMoneyShort and ns.FormatMoneyShort(m.netGoldPerHour or m.goldPerHour or 0)) or "0c"
+                    local rateStr
+                    if m.isMaxLevel then
+                        rateStr = string.format("%s Rep/h | %s/h",
+                            ns.FormatNumber and ns.FormatNumber(m.repPerHour or 0) or "0", gphText)
+                    else
+                        rateStr = string.format("%s XP/h | %s/h",
+                            ns.FormatNumber and ns.FormatNumber(m.xpPerHour or 0) or "0", gphText)
+                    end
+                    return {
+                        text = string.format("%s | Prep: %d%%", rateStr, p.score or 100),
+                        xpPerHour = m.xpPerHour or 0,
+                        goldPerHour = m.goldPerHour or 0,
+                        netProfitCopper = m.netProfitCopper or 0,
+                        activeSeconds = m.activeSeconds or 0,
+                        isPaused = m.isPaused and true or false,
+                        prepScore = p.score or 100,
+                        prepStatus = p.status or "READY",
+                    }
+                end,
+            })
+        end
+
+        if type(ns.Suite.RegisterQuery) == "function" then
+            ns.Suite:RegisterQuery("GoHam", "GetSessionSummary", function()
+                if ns.Session and type(ns.Session.GetMetrics) == "function" then
+                    return ns.Session:GetMetrics()
+                end
+                return nil
+            end)
+            ns.Suite:RegisterQuery("GoHam", "GetPrepSummary", function()
+                if ns.Prep and type(ns.Prep.GetReport) == "function" then
+                    return ns.Prep:GetReport()
+                end
+                return nil
+            end)
+            ns.Suite:RegisterQuery("GoHam", "IsItemProtected", function(itemID)
+                if ns.Merchant and type(ns.Merchant.IsProtected) == "function" then
+                    return ns.Merchant:IsProtected(itemID) == true
+                end
+                return false
+            end)
+        end
+    end
 
     ns.RegisterEvent("GROUP_ROSTER_UPDATE", function()
         local list = Integrations:ScanGroupSummonersFlags()

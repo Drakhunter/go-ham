@@ -470,6 +470,10 @@ local function CreateConsumableBar()
             RefreshVisualsOnly()
         end
     end)
+
+    if ns.Suite and type(ns.Suite.RegisterFrame) == "function" then
+        ns.Suite:RegisterFrame("GoHam", "ConsumableBar", barFrame, "ACTIONBAR")
+    end
 end
 
 function ConsumableBar:Refresh()

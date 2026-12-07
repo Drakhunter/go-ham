@@ -14,6 +14,7 @@ local phase = "IDLE" -- "IDLE", "IN", "HOLD", "OUT"
 local timer = 0
 
 local BASE_Y = -112
+local activeBaseY = BASE_Y
 local IN_DUR = 0.22
 local OUT_DUR = 0.34
 local MAX_QUEUE = 8
@@ -39,6 +40,7 @@ end
 local function StartNext()
     if #queue == 0 then
         activePayload = nil
+        activeBaseY = BASE_Y
         phase = "IDLE"
         if bannerFrame then
             bannerFrame:Hide()
@@ -80,6 +82,8 @@ local function StartNext()
         ns.Sound:Play(cue)
     end
 
+    activeBaseY = (ns.Suite and type(ns.Suite.GetToastYOffset) == "function"
+        and ns.Suite:GetToastYOffset("GoHam", BASE_Y)) or BASE_Y
     timer = 0
     local reduce = ns.GetSetting and ns.GetSetting("reduceMotion")
     bannerFrame:Show()
@@ -87,12 +91,12 @@ local function StartNext()
         phase = "HOLD"
         bannerFrame:SetAlpha(1.0)
         bannerFrame:ClearAllPoints()
-        bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, BASE_Y)
+        bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, activeBaseY)
     else
         phase = "IN"
         bannerFrame:SetAlpha(0)
         bannerFrame:ClearAllPoints()
-        bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, BASE_Y + 24)
+        bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, activeBaseY + 12)
         ns.UI.PulseScale(bannerFrame.iconBorder, 1.24, 0.28)
     end
 end
@@ -113,7 +117,7 @@ local function OnBannerUpdate(_, elapsed)
         local inv = 1 - t
         local eased = 1 - inv * inv * inv
         bannerFrame:SetAlpha(eased)
-        local yOff = BASE_Y + (1 - eased) * 24
+        local yOff = activeBaseY + (1 - eased) * 12
         bannerFrame:ClearAllPoints()
         bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, yOff)
         if t >= 1 then
@@ -121,7 +125,7 @@ local function OnBannerUpdate(_, elapsed)
             timer = 0
             bannerFrame:SetAlpha(1.0)
             bannerFrame:ClearAllPoints()
-            bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, BASE_Y)
+            bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, activeBaseY)
         end
     elseif phase == "HOLD" then
         if timer >= holdDur then
@@ -135,7 +139,7 @@ local function OnBannerUpdate(_, elapsed)
     elseif phase == "OUT" then
         local t = ns.Clamp(timer / OUT_DUR, 0, 1)
         bannerFrame:SetAlpha(1 - t)
-        local yOff = BASE_Y + t * 14
+        local yOff = activeBaseY + t * 14
         bannerFrame:ClearAllPoints()
         bannerFrame:SetPoint("TOP", UIParent, "TOP", 0, yOff)
         if t >= 1 then
@@ -210,6 +214,15 @@ local function CreateBanner()
     bannerFrame.subtitle = subtitle
 
     bannerFrame:SetScript("OnUpdate", OnBannerUpdate)
+
+    if ns.Suite then
+        if type(ns.Suite.RegisterToastFrame) == "function" then
+            ns.Suite:RegisterToastFrame("GoHam", bannerFrame, BASE_Y, 76)
+        end
+        if type(ns.Suite.RegisterFrame) == "function" then
+            ns.Suite:RegisterFrame("GoHam", "CalloutBanner", bannerFrame, "TOAST")
+        end
+    end
 end
 
 function Callout:Init()

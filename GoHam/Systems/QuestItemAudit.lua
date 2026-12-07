@@ -371,7 +371,11 @@ local function ClassifyQuestItem(entry, quests, byQuestID, bySpecialItemID)
             detail = "Library Book already turned in (ChronicleWeaver — safe to toss)"
         else
             verdict = "LORE_BOOK"
-            detail = "Deliverable Library Book (turn in for XP & Comprehension Charm!)"
+            if type(entry.libraryDeliveryText) == "string" and entry.libraryDeliveryText ~= "" then
+                detail = "Deliverable Library Book — " .. entry.libraryDeliveryText
+            else
+                detail = "Deliverable Library Book (turn in for XP & Comprehension Charm!)"
+            end
         end
     elseif questID and IsQuestCompletedSafe(questID) then
         verdict = "COMPLETED"
@@ -450,9 +454,9 @@ function QuestAudit:Scan()
                 local name, link, quality, _, _, _, _, _, _, icon, _, classID = ns.GetItemInfoSafe(query)
                 local isQuestInfo, questID, isActive = GetContainerQuestInfoSafe(bag, slot)
                 local isQuestLine, startsQuestLine, hasUse, tipLines = InspectBagTooltipFlags(bag, slot)
-                local isLibraryBook, isLibraryDone = false, false
+                local isLibraryBook, isLibraryDone, deliveryText = false, false, nil
                 if ns.Integrations and type(ns.Integrations.CheckLibraryBook) == "function" then
-                    isLibraryBook, isLibraryDone = ns.Integrations:CheckLibraryBook(itemID, tipLines)
+                    isLibraryBook, isLibraryDone, deliveryText = ns.Integrations:CheckLibraryBook(itemID, tipLines)
                 end
 
                 if classID == 12 or isQuestInfo or questID or isQuestLine or startsQuestLine or isLibraryBook then
@@ -467,6 +471,10 @@ function QuestAudit:Scan()
                         existing.hasUse = existing.hasUse or hasUse
                         existing.isLibraryBook = existing.isLibraryBook or isLibraryBook
                         existing.isLibraryCompleted = existing.isLibraryCompleted or isLibraryDone
+                        if type(deliveryText) == "string" and deliveryText ~= ""
+                            and (not existing.libraryDeliveryText or existing.libraryDeliveryText == "") then
+                            existing.libraryDeliveryText = deliveryText
+                        end
                     else
                         local entry = {
                             bag = bag,
@@ -483,6 +491,7 @@ function QuestAudit:Scan()
                             hasUse = hasUse,
                             isLibraryBook = isLibraryBook,
                             isLibraryCompleted = isLibraryDone,
+                            libraryDeliveryText = deliveryText,
                         }
                         byItemID[itemID] = entry
                         items[#items + 1] = entry

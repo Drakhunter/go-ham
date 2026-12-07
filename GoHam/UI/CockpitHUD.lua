@@ -180,6 +180,18 @@ local function ShowHUDTooltip(anchor)
             end
             GameTooltip:AddDoubleLine("Summoners Union Flag:", table.concat(names, ", "), 1, 0.3, 0.3, 1, 0.35, 0.35)
         end
+        local squad = type(ns.Integrations.GetSquadLockoutSummary) == "function" and ns.Integrations:GetSquadLockoutSummary() or nil
+        if type(squad) == "table" then
+            GameTooltip:AddDoubleLine("Squad Online:", tostring(squad.onlineCount or 0), 0.72, 0.88, 1.0, 0.40, 0.90, 0.50)
+            local locks = tonumber(squad.lockoutCount) or 0
+            local lr, lg, lb = 0.40, 0.90, 0.50
+            if locks >= 5 then
+                lr, lg, lb = 1.00, 0.30, 0.30
+            elseif locks >= 4 then
+                lr, lg, lb = 1.00, 0.78, 0.22
+            end
+            GameTooltip:AddDoubleLine("Instance Lockouts:", string.format("%d/5", locks), 0.72, 0.88, 1.0, lr, lg, lb)
+        end
     end
 
     GameTooltip:AddLine(" ")
@@ -381,6 +393,10 @@ local function CreateHUD()
             HUD:Refresh()
         end
     end)
+
+    if ns.Suite and type(ns.Suite.RegisterFrame) == "function" then
+        ns.Suite:RegisterFrame("GoHam", "CockpitHUD", hudFrame, "HUD")
+    end
 end
 
 function HUD:Refresh()

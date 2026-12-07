@@ -11,6 +11,8 @@ local root
 local checkboxes = {}
 local sliders = {}
 local soundCycle, profileCycle, orientCycle
+local suiteStatusCard, suiteStatusText
+local refreshSuiteStatusFn
 
 local SOUND_PACK_OPTIONS = {
     { value = "GLADIATOR", label = "Gladiator (War)" },
@@ -30,7 +32,7 @@ local function BindCheckbox(parent, key, label, x, y)
             ns.SetSetting(key, val)
         end
     end)
-    cb:SetSize(370, 22)
+    cb:SetSize(370, 20)
     cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     ns.UI.SetFontSize(cb.label, 12)
     checkboxes[key] = cb
@@ -104,11 +106,11 @@ function TabForge:Create(parent)
         { key = "afkAutoPause",         label = "Auto-Pause Session Timer When AFK" },
     }
 
-    local ly = -36
+    local ly = -32
     for i = 1, #leftDefs do
         local d = leftDefs[i]
         BindCheckbox(leftCol, d.key, d.label, 14, ly)
-        ly = ly - 21
+        ly = ly - 20
     end
 
     sliders.prepMinDurability = ns.UI.CreateSlider(leftCol, "Town Prep Min Durability Threshold", 20, 95, 5,
@@ -127,7 +129,7 @@ function TabForge:Create(parent)
             if ns.SetSetting then ns.SetSetting("prepMinFreeBags", math.floor(val + 0.5)) end
         end)
     sliders.prepMinFreeBags:SetSize(376, 40)
-    sliders.prepMinFreeBags:SetPoint("TOPLEFT", leftCol, "TOPLEFT", 14, ly - 48)
+    sliders.prepMinFreeBags:SetPoint("TOPLEFT", leftCol, "TOPLEFT", 14, ly - 46)
 
     -- Right Column: Consumable Bar, Cockpit HUD & Audio (Scrollable above Diagnostics)
     local rightCol = CreateFrame("Frame", nil, root, "BackdropTemplate")
@@ -262,13 +264,115 @@ function TabForge:Create(parent)
     soundCycle:SetPoint("TOPLEFT", rChild, "TOPLEFT", 0, ry)
     ry = ry - 36
 
-    local contentH = math.abs(ry) + 8
-    rChild:SetHeight(contentH)
-    rsf:SetScript("OnShow", function(self)
-        local viewH = self:GetHeight() or 300
+    local suiteHdr = rChild:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    suiteHdr:SetPoint("TOPLEFT", rChild, "TOPLEFT", 0, ry - 4)
+    suiteHdr:SetText("|cffffd140FOREVER SUITE & ECOSYSTEM|r")
+    ry = ry - 24
+
+    local suiteDefs = {
+        { key = "respectExternalAutomation", label = "Respect External Quest Automation (Zygor)" },
+        { key = "preserveChronicleLore",     label = "Preserve Lore Plaques & Quests (ChronicleWeaver)" },
+    }
+    for i = 1, #suiteDefs do
+        local cb = BindCheckbox(rChild, suiteDefs[i].key, suiteDefs[i].label, 0, ry)
+        cb:SetWidth(364)
+        ry = ry - 23
+    end
+
+    ry = ry - 6
+    suiteStatusCard = CreateFrame("Frame", nil, rChild, "BackdropTemplate")
+    suiteStatusCard:SetPoint("TOPLEFT", rChild, "TOPLEFT", 0, ry)
+    suiteStatusCard:SetWidth(364)
+    suiteStatusCard:SetHeight(84)
+    ns.UI.ApplyBackdrop(suiteStatusCard, "CARD")
+
+    local sCardHdr = suiteStatusCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    sCardHdr:SetPoint("TOPLEFT", suiteStatusCard, "TOPLEFT", 10, -8)
+    sCardHdr:SetText("|cffffd140SUITE & 3RD-PARTY STATUS|r")
+
+    suiteStatusText = suiteStatusCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    suiteStatusText:SetPoint("TOPLEFT", sCardHdr, "BOTTOMLEFT", 0, -5)
+    suiteStatusText:SetWidth(344)
+    suiteStatusText:SetJustifyH("LEFT")
+    suiteStatusText:SetWordWrap(true)
+    suiteStatusText:SetTextColor(0.82, 0.78, 0.72, 1.0)
+    ns.UI.SetFontSize(suiteStatusText, 11)
+
+    local baseContentH = math.abs(ry)
+
+    local function UpdateSuiteStatus()
+        if not suiteStatusCard or not suiteStatusText then return end
+        local lines = {}
+
+        if ns.Suite then
+            local addons = (type(ns.Suite.GetAddons) == "function") and ns.Suite:GetAddons() or {}
+            local addonNames = {}
+            for i = 1, #addons do
+                local a = addons[i]
+                local hex = a.colorHex or "ffd140"
+                addonNames[#addonNames + 1] = "|cff" .. hex .. tostring(a.shortLabel or a.name or a.id) .. "|r"
+            end
+            lines[#lines + 1] = "|cffffd140Suite Addons:|r "
+                .. (#addonNames > 0 and table.concat(addonNames, ", ") or "|cff9e968cGoHam! (Standalone)|r")
+
+            local host = (type(ns.Suite.GetUIHost) == "function") and ns.Suite:GetUIHost() or nil
+            if host then
+                lines[#lines + 1] = "|cff66ccffUI Host:|r " .. tostring(ns.PlainString(host.name) or "RlyehUI")
+            end
+
+            local claims = (type(ns.Suite.GetAllClaims) == "function") and ns.Suite:GetAllClaims() or {}
+            if #claims > 0 then
+                local claimParts = {}
+                for i = 1, #claims do
+                    local c = claims[i]
+                    local col = (c.owner == "GoHam") and "ff8811" or "44ee66"
+                    claimParts[#claimParts + 1] = string.format("%s -> |cff%s%s|r", tostring(c.key), col, tostring(c.owner))
+                end
+                lines[#lines + 1] = "|cffffd140Claims:|r " .. table.concat(claimParts, ", ")
+            else
+                lines[#lines + 1] = "|cffffd140Claims:|r |cff9e968cNone active|r"
+            end
+
+            local tp = (type(ns.Suite.GetDetectedThirdPartyList) == "function") and ns.Suite:GetDetectedThirdPartyList() or {}
+            if #tp > 0 then
+                local tpNames = {}
+                for i = 1, #tp do
+                    tpNames[#tpNames + 1] = tp[i].label
+                end
+                lines[#lines + 1] = "|cff38bdf83rd-Party:|r " .. table.concat(tpNames, ", ")
+            else
+                lines[#lines + 1] = "|cff38bdf83rd-Party:|r |cff9e968cNone detected|r"
+            end
+        else
+            lines[#lines + 1] = "|cffffd140Suite Status:|r |cff9e968cStandalone Mode|r"
+        end
+
+        suiteStatusText:SetText(table.concat(lines, "\n"))
+        local strH = suiteStatusText:GetStringHeight() or 54
+        local cardH = math.max(70, math.ceil(strH + 34))
+        suiteStatusCard:SetHeight(cardH)
+
+        local contentH = baseContentH + cardH + 10
+        rChild:SetHeight(contentH)
+        local viewH = rsf:GetHeight() or 280
         local maxS = math.max(0, contentH - viewH)
         rSb:SetMinMaxValues(0, maxS)
-        if maxS <= 0 then rSb:Hide() else rSb:Show() end
+        if rSb:GetValue() > maxS then
+            rSb:SetValue(maxS)
+        end
+        if maxS <= 0 then
+            rSb:Hide()
+            rSb:SetValue(0)
+        else
+            rSb:Show()
+        end
+    end
+
+    refreshSuiteStatusFn = UpdateSuiteStatus
+    UpdateSuiteStatus()
+
+    rsf:SetScript("OnShow", function()
+        UpdateSuiteStatus()
     end)
 
     ns.On("SETTINGS_CHANGED", function()
@@ -281,6 +385,17 @@ function TabForge:Create(parent)
             TabForge:Refresh()
         end
     end)
+
+    if ns.Suite and type(ns.Suite.On) == "function" then
+        local function OnSuiteChanged()
+            if root and root:IsVisible() then
+                UpdateSuiteStatus()
+            end
+        end
+        ns.Suite:On("ADDON_REGISTERED", OnSuiteChanged)
+        ns.Suite:On("CLAIM_CHANGED", OnSuiteChanged)
+        ns.Suite:On("UI_HOST_REGISTERED", OnSuiteChanged)
+    end
 
     return root
 end
@@ -311,5 +426,8 @@ function TabForge:Refresh()
     end
     if profileCycle then
         profileCycle:SetValue((ns.charDb and ns.charDb.consumableProfile) or "AUTO")
+    end
+    if refreshSuiteStatusFn then
+        refreshSuiteStatusFn()
     end
 end

@@ -96,6 +96,26 @@ local function CanGuildAfford(cost)
     return true
 end
 
+local function IsExternallyProtected(itemID, query, itemName)
+    if not ns.Integrations then return false end
+    if type(ns.Integrations.IsFLBUpgrade) == "function" and ns.Integrations:IsFLBUpgrade(query or itemID) then
+        return true
+    end
+    if type(ns.Integrations.CheckLibraryBook) == "function" then
+        local isLib, isDone = ns.Integrations:CheckLibraryBook(itemID, nil)
+        if isLib and not isDone then
+            return true
+        end
+    end
+    if type(ns.Integrations.IsOnSquadWishlist) == "function" and ns.Integrations:IsOnSquadWishlist(itemID) then
+        return true
+    end
+    if type(ns.Integrations.IsNeededByZygor) == "function" and ns.Integrations:IsNeededByZygor(itemID, itemName) then
+        return true
+    end
+    return false
+end
+
 function Merchant:IsProtected(itemID)
     itemID = ns.PlainNumber(tonumber(itemID))
     if not itemID or itemID <= 0 then return false end
@@ -212,38 +232,30 @@ function Merchant:ScanBags()
                         totalVendor = totalVendor + stackValue
                     end
 
-                    if q == 0 and isSellable and not isProtected then
+                    local skipExternal = false
+                    if isSellable and not isProtected and (q == 0 or q == 1) then
+                        skipExternal = IsExternallyProtected(itemID, query, name)
+                    end
+
+                    if q == 0 and isSellable and not isProtected and not skipExternal then
                         greyCount = greyCount + count
                         greyStacks = greyStacks + 1
                         greyValue = greyValue + stackValue
                     end
 
-                    if isSellable and not isProtected and (q == 0 or q == 1)
+                    if isSellable and not isProtected and not skipExternal and (q == 0 or q == 1)
                         and itemID ~= HEARTHSTONE_ID and classID ~= QUEST_CLASS_ID then
-                        local skipExternal = false
-                        if ns.Integrations then
-                            if type(ns.Integrations.IsFLBUpgrade) == "function" and ns.Integrations:IsFLBUpgrade(query) then
-                                skipExternal = true
-                            elseif type(ns.Integrations.CheckLibraryBook) == "function" then
-                                local isLib, isDone = ns.Integrations:CheckLibraryBook(itemID, nil)
-                                if isLib and not isDone then
-                                    skipExternal = true
-                                end
-                            end
-                        end
-                        if not skipExternal then
-                            candidates[#candidates + 1] = {
-                                bag = bag,
-                                slot = slot,
-                                itemID = itemID,
-                                link = link or info.link,
-                                name = name or ("Item #" .. tostring(itemID)),
-                                icon = icon or info.icon or ns.GetItemIconSafe(itemID),
-                                count = count,
-                                quality = q,
-                                stackValue = stackValue,
-                            }
-                        end
+                        candidates[#candidates + 1] = {
+                            bag = bag,
+                            slot = slot,
+                            itemID = itemID,
+                            link = link or info.link,
+                            name = name or ("Item #" .. tostring(itemID)),
+                            icon = icon or info.icon or ns.GetItemIconSafe(itemID),
+                            count = count,
+                            quality = q,
+                            stackValue = stackValue,
+                        }
                     end
                 end
             end
@@ -332,6 +344,14 @@ function Merchant:RepairGear(isAuto)
         ns.Print(string_format("Repaired all gear for %s.", ns.FormatMoney(personalPaid)))
     end
 
+    if ns.Suite then
+        ns.Suite:Emit("REPAIR_EXECUTED", {
+            cost = totalPaid,
+            guildBank = (guildPaid > 0),
+            source = "GoHam",
+        })
+    end
+
     self:UpdateQuickBar()
     return totalPaid
 end
@@ -359,12 +379,12 @@ function Merchant:SellGreys(isAuto)
                 local itemID = info.itemID
                 if not self:IsProtected(itemID) then
                     local query = info.link or itemID
-                    local _, _, quality, _, _, _, _, _, _, _, sellPrice = ns.GetItemInfoSafe(query)
+                    local name, _, quality, _, _, _, _, _, _, _, sellPrice = ns.GetItemInfoSafe(query)
                     local q = quality
                     if q == nil then q = info.quality end
                     local unitPrice = sellPrice or 0
 
-                    if q == 0 and unitPrice > 0 then
+                    if q == 0 and unitPrice > 0 and not IsExternallyProtected(itemID, query, name) then
                         if soldStacks >= maxStacks then
                             hitCap = true
                             break
@@ -500,10 +520,12 @@ local function OnMerchantShow()
     Merchant:EnsureQuickBar()
     Merchant:ScanBags()
 
-    if ns.GetSetting and ns.GetSetting("autoRepair") then
+    if ns.GetSetting and ns.GetSetting("autoRepair")
+        and not (ns.Suite and ns.Suite:IsFeatureOwnedByOther("merchant.autoRepair", "GoHam")) then
         Merchant:RepairGear(true)
     end
-    if ns.GetSetting and ns.GetSetting("autoSellGreys") then
+    if ns.GetSetting and ns.GetSetting("autoSellGreys")
+        and not (ns.Suite and ns.Suite:IsFeatureOwnedByOther("merchant.autoSellGreys", "GoHam")) then
         Merchant:SellGreys(true)
     end
 
