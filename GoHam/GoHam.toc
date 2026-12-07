@@ -1,0 +1,40 @@
+## Interface: 16001
+## Title: |cffff8811Go|r|cffffd140Ham!|r
+## Notes: Session Cockpit (XP/h & Gold/h), Town Prep Radar, Smart Merchant & Bag Optimizer, Farm Goals & Cross-Character Alt Ledger for WoW: Forever.
+## Author: TheOnlyCthulhu & Antigravity
+## Version: 2.0.0
+## IconTexture: Interface\AddOns\GoHam\Media\GoHamIcon
+## AddonCompartmentFunc: GoHam_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: GoHam_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: GoHam_OnAddonCompartmentLeave
+## SavedVariables: GoHamDB
+## SavedVariablesPerCharacter: GoHamCharDB
+
+Core\Compat.lua
+Core\Constants.lua
+Core\EventBus.lua
+Core\Database.lua
+Core\SoundEngine.lua
+
+Systems\Integrations.lua
+Systems\SessionEngine.lua
+Systems\GoalEngine.lua
+Systems\MerchantEngine.lua
+Systems\QuestItemAudit.lua
+Systems\ConsumableEngine.lua
+Systems\PrepEngine.lua
+Systems\AltLedger.lua
+Systems\QoLEngine.lua
+
+UI\Widgets.lua
+UI\CockpitHUD.lua
+UI\ConsumableBar.lua
+UI\CalloutBanner.lua
+UI\TabSession.lua
+UI\TabPrep.lua
+UI\TabGoals.lua
+UI\TabAlts.lua
+UI\TabForge.lua
+UI\HubFrame.lua
+UI\MinimapButton.lua
+UI\Init.lua

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors & backups
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.bak
+*.log
