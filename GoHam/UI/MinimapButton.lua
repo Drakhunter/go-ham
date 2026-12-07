@@ -67,7 +67,9 @@ end
 local function SyncVisibility()
     if not btn then return end
     local show = ns.GetSetting and ns.GetSetting("minimapButton")
-    if show == false then
+    local suiteHide = ns.Suite and type(ns.Suite.ShouldHideMinimapButton) == "function"
+        and ns.Suite:ShouldHideMinimapButton("GoHam")
+    if show == false or suiteHide then
         btn:Hide()
     else
         btn:Show()
@@ -199,6 +201,34 @@ local function CreateMinimapButton()
             GameTooltip:Hide()
         end
     end)
+
+    if ns.Suite then
+        if type(ns.Suite.RegisterFrame) == "function" then
+            ns.Suite:RegisterFrame("GoHam", "MinimapButton", btn, "MINIMAP")
+        end
+        if type(ns.Suite.RegisterMinimapData) == "function" then
+            ns.Suite:RegisterMinimapData("GoHam", {
+                id = "GoHam",
+                name = "GoHam! Cockpit",
+                shortLabel = "GoHam!",
+                icon = ns.MEDIA.ICON,
+                colorHex = "ff8811",
+                onClick = function(arg1, arg2)
+                    local mouseBtn = (type(arg1) == "string" and arg1) or (type(arg2) == "string" and arg2) or "LeftButton"
+                    if ns.Sound then ns.Sound:Play("UI_CLICK") end
+                    HandleClick(mouseBtn)
+                end,
+                onEnter = function(anchor)
+                    if anchor then ShowTooltip(anchor) end
+                end,
+                onLeave = function()
+                    if GameTooltip then GameTooltip:Hide() end
+                end,
+                onTooltip = ShowTooltip,
+                tooltip = ShowTooltip,
+            })
+        end
+    end
 end
 
 function MinimapMod:Init()
@@ -212,6 +242,12 @@ function MinimapMod:Init()
             SyncVisibility()
         end
     end)
+
+    if ns.Suite and type(ns.Suite.On) == "function" then
+        ns.Suite:On("UI_HOST_REGISTERED", function()
+            SyncVisibility()
+        end)
+    end
 end
 
 -- Addon Compartment Global Callbacks (referenced in GoHam.toc)

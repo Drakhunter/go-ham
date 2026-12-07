@@ -586,7 +586,10 @@ local function AppendTooltipInfo(tooltip, data)
 
     if showQuest and ns.QuestAudit and type(ns.QuestAudit.GetItemStatus) == "function" then
         local qInfo = ns.QuestAudit:GetItemStatus(itemID)
-        if qInfo then
+        local suppressLore = qInfo and qInfo.isLibraryBook
+            and ns.Suite and type(ns.Suite.IsFeatureOwnedByOther) == "function"
+            and ns.Suite:IsFeatureOwnedByOther("tooltip.loreHints", "GoHam")
+        if qInfo and not suppressLore then
             tooltip:AddLine(string_format("|cffff8811GoHam! Quest:|r |cff%s[%s]|r %s",
                 qInfo.colorHex or "ffd140", qInfo.tag or "QUEST", qInfo.detail or ""), 1, 1, 1, true)
             added = true
