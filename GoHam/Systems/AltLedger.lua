@@ -614,7 +614,9 @@ local function AppendTooltipInfo(tooltip, data)
         end
     end
 
-    if showVendor then
+    local suppressVendor = ns.Suite and type(ns.Suite.IsFeatureOwnedByOther) == "function"
+        and ns.Suite:IsFeatureOwnedByOther("tooltip.vendorPrice", "GoHam")
+    if showVendor and not suppressVendor then
         local _, _, _, _, _, _, _, maxStack, _, _, sellPrice = ns.GetItemInfoSafe(itemID)
         if sellPrice and sellPrice > 0 then
             local line = "|cffffd140Vendor:|r " .. ns.FormatMoneyShort(sellPrice)

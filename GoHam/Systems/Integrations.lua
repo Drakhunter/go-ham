@@ -818,6 +818,7 @@ function Integrations:SyncSuiteClaims()
     end
 
     SetSuiteClaim("tooltip.altInventory", IsOn("tooltipAltCounts"), 10, "GoHam!")
+    SetSuiteClaim("tooltip.vendorPrice", IsOn("tooltipVendorPrice"), 20, "GoHam!")
     SetSuiteClaim("tooltip.loreHints", IsOn("tooltipQuestStatus"), 10, "GoHam!")
     SetSuiteClaim("merchant.autoRepair", IsOn("autoRepair"), 20, "GoHam!")
     SetSuiteClaim("merchant.autoSellGreys", IsOn("autoSellGreys"), 20, "GoHam!")
