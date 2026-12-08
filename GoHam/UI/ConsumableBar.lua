@@ -365,7 +365,12 @@ local function CreateConsumableBar()
     end)
 
     gripBtn:SetScript("OnDragStop", function()
+        if not isDragging then return end
         isDragging = false
+        if InCombat() then
+            pendingSecureRefresh = true
+            return
+        end
         barFrame:StopMovingOrSizing()
         local point, _, relPoint, x, y = barFrame:GetPoint(1)
         point = ns.PlainString(point) or "BOTTOM"
@@ -515,8 +520,22 @@ function ConsumableBar:Init()
         end
     end)
 
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        if isDragging and barFrame then
+            isDragging = false
+            if not InCombat() then
+                barFrame:StopMovingOrSizing()
+            else
+                pendingSecureRefresh = true
+            end
+        end
+    end)
+
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
         if pendingSecureRefresh then
+            if barFrame and barFrame.StopMovingOrSizing then
+                pcall(barFrame.StopMovingOrSizing, barFrame)
+            end
             ApplyPositionAndScale()
             RefreshSecure()
         end
